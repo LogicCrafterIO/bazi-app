@@ -1,0 +1,539 @@
+/* BaZi app frontend logic */
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+
+  const modeToggle = $("mode-toggle");
+  const panelSingle = $("panel-single");
+  const panelCompat = $("panel-compat");
+
+  // single-chart elements
+  const form = $("bazi-form");
+  const statusEl = $("status");
+  const resultCard = $("result-card");
+  const chatCard = $("chat-card");
+  const chartEl = $("chart");
+  const qGrid = $("q-grid");
+  const chatLog = $("chat-log");
+  const chatForm = $("chat-form");
+  const chatInput = $("chat-input");
+
+  // compatibility elements
+  const compatStatus = $("compat-status");
+  const compatResult = $("compat-result");
+  const compatCharts = $("compat-charts");
+  const compatScore = $("compat-score");
+  const compatBox = $("compat-analysis-box");
+
+  let currentChart = null;
+
+  // ---------- common questions ----------
+  const COMMON_QUESTIONS = [
+    { title: "Personality & Talents", desc: "Core character, strengths, and natural gifts", prompt: "Analyze my personality and natural talents in detail." },
+    { title: "Career & Wealth", desc: "Career path, income, and financial prospects", prompt: "Analyze my career path and wealth prospects in detail." },
+    { title: "Love & Marriage", desc: "Relationships, romance, and marriage timing", prompt: "Analyze my love life and marriage prospects in detail." },
+    { title: "Health & Wellness", desc: "Health tendencies and how to stay well", prompt: "Analyze my health tendencies and how to maintain wellness." },
+    { title: "Education & Learning", desc: "Learning ability and academic potential", prompt: "Analyze my education and learning abilities." },
+    { title: "Current Luck & Yearly Fortune", desc: "This decade's luck period and this year", prompt: "Analyze my current luck period (Da Yun) and this year's fortune." },
+    { title: "Suitable Industries & Directions", desc: "Best fields, careers, and lucky directions", prompt: "What industries, careers, and directions suit me best?" },
+    { title: "Overall Life Fortune", desc: "A complete overview of your life path", prompt: "Give an overall overview of my life fortune." },
+  ];
+
+  const ELEMENT_COLOR = {
+    "木": "#2e7d32", "火": "#c62828", "土": "#8d6e63", "金": "#b8860b", "水": "#1565c0",
+    Wood: "#2e7d32", Fire: "#c62828", Earth: "#8d6e63", Metal: "#b8860b", Water: "#1565c0",
+  };
+  const ELEMENT_EN = { "木": "Wood", "火": "Fire", "土": "Earth", "金": "Metal", "水": "Water" };
+
+  // ---------- helpers ----------
+  function setStatus(el, msg, isError) {
+    el.textContent = msg || "";
+    el.className = "status" + (isError ? " error" : "");
+  }
+
+  function esc(s) {
+    const d = document.createElement("div");
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function addMsg(role, text) {
+    const div = document.createElement("div");
+    div.className = "msg " + role;
+    div.textContent = text;
+    if (role === "ai") {
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn-copy-msg";
+      copyBtn.textContent = "Copy";
+      copyBtn.addEventListener("click", () => copyText(div.textContent, copyBtn));
+      div.appendChild(copyBtn);
+    }
+    chatLog.appendChild(div);
+    chatLog.scrollTop = chatLog.scrollHeight;
+    return div;
+  }
+
+  async function copyText(text, btn) {
+    if (!text) return;
+    const done = () => {
+      const original = btn.textContent;
+      btn.textContent = "Copied ✓";
+      setTimeout(() => { btn.textContent = original; }, 1500);
+    };
+    try {
+      await navigator.clipboard.writeText(text);
+      done();
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); done(); }
+      catch (__) { btn.textContent = "Copy failed"; }
+      setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+      document.body.removeChild(ta);
+    }
+  }
+
+  // Stream an answer for a question into onDelta callback. Returns full text.
+  async function streamAnswer(url, body, onDelta) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Analysis failed");
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    let full = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) !== -1) {
+        const block = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        const line = block.split("\n").find((l) => l.startsWith("data: "));
+        if (!line) continue;
+        const payload = line.slice(6);
+        if (payload === "[DONE]") continue;
+        if (payload.startsWith("[ERROR]")) throw new Error(payload.slice(7));
+        full += payload;
+        onDelta(full);
+      }
+    }
+    return full;
+  }
+
+  // =======================================================================
+  // MODE TOGGLE
+  // =======================================================================
+  modeToggle.addEventListener("click", (e) => {
+    const btn = e.target.closest(".mode-btn");
+    if (!btn) return;
+    modeToggle.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const mode = btn.dataset.mode;
+    panelSingle.classList.toggle("hidden", mode !== "single");
+    panelCompat.classList.toggle("hidden", mode !== "compat");
+  });
+
+  // =======================================================================
+  // SINGLE CHART
+  // =======================================================================
+  function readSingleInput() {
+    const dob = $("dob").value;
+    const time = $("time").value;
+    if (!dob) return { error: "Please enter date of birth" };
+    const [year, month, day] = dob.split("-").map(Number);
+    const longitude = parseFloat($("longitude").value);
+    const utc_offset = parseFloat($("utc_offset").value);
+    if (isNaN(longitude) || isNaN(utc_offset)) {
+      return { error: "Please fill in longitude and time zone (or locate a city first)" };
+    }
+    const out = {
+      year, month, day,
+      longitude, utc_offset,
+      gender: $("gender").value,
+    };
+    if (time) {
+      const [hour, minute] = time.split(":").map(Number);
+      out.hour = hour;
+      out.minute = minute;
+    }
+    return out;
+  }
+
+  $("geocode-btn").addEventListener("click", () => {
+    const city = $("city").value.trim();
+    if (!city) return setStatus(statusEl, "Please enter a city name", true);
+    geocodeCity(city, (d) => {
+      $("longitude").value = d.lon;
+      $("utc_offset").value = d.utc_offset;
+      setStatus(statusEl, "Located: " + d.name);
+    }, (err) => setStatus(statusEl, err, true));
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = readSingleInput();
+    if (input.error) return setStatus(statusEl, input.error, true);
+    const btn = $("compute-btn");
+    btn.disabled = true;
+    setStatus(statusEl, "Computing chart…");
+    try {
+      const res = await fetch("/api/bazi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Chart computation failed");
+      currentChart = data;
+      renderChartInto(chartEl, data);
+      resultCard.classList.remove("hidden");
+      chatCard.classList.remove("hidden");
+      chatLog.innerHTML = "";
+      renderCommonQuestions();
+      setStatus(statusEl, "Chart computed ✓");
+      resultCard.scrollIntoView({ behavior: "smooth" });
+    } catch (err) {
+      setStatus(statusEl, err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // =======================================================================
+  // PERSON FORMS (compatibility)
+  // =======================================================================
+  function buildPersonForm(containerId, label) {
+    const container = $(containerId);
+    container.innerHTML =
+      `<div class="grid">
+         <div class="field"><label for="${containerId}-dob">Date of Birth</label>
+           <input type="date" id="${containerId}-dob" required /></div>
+         <div class="field"><label for="${containerId}-time">Time of Birth <span class="opt">(optional)</span></label>
+           <input type="time" id="${containerId}-time" />
+           <p class="hint">Leave blank if unknown.</p></div>
+         <div class="field"><label for="${containerId}-gender">Gender</label>
+           <select id="${containerId}-gender">
+             <option value="male">Male</option><option value="female">Female</option>
+           </select></div>
+       </div>
+       <div class="field"><label for="${containerId}-city">Place of Birth</label>
+         <div class="city-row">
+           <input type="text" id="${containerId}-city" placeholder="City name…" />
+           <button type="button" class="btn btn-secondary loc-btn">Locate</button>
+         </div></div>
+       <div class="grid">
+         <div class="field"><label for="${containerId}-longitude">Longitude</label>
+           <input type="number" id="${containerId}-longitude" step="any" /></div>
+         <div class="field"><label for="${containerId}-utc">Time Zone (UTC h)</label>
+           <input type="number" id="${containerId}-utc" step="any" /></div>
+       </div>`;
+
+    container.querySelector(".loc-btn").addEventListener("click", () => {
+      const city = $((containerId) + "-city").value.trim();
+      if (!city) return;
+      const btn = container.querySelector(".loc-btn");
+      btn.disabled = true;
+      geocodeCity(city, (d) => {
+        $((containerId) + "-longitude").value = d.lon;
+        $((containerId) + "-utc").value = d.utc_offset;
+      }, () => {}, () => { btn.disabled = false; });
+      // re-enable after request completes
+      setTimeout(() => { btn.disabled = false; }, 20000);
+    });
+
+    return {
+      read() {
+        const dob = $(containerId + "-dob").value;
+        const time = $(containerId + "-time").value;
+        if (!dob) return { error: `${label}: enter date of birth` };
+        const [year, month, day] = dob.split("-").map(Number);
+        const longitude = parseFloat($(containerId + "-longitude").value);
+        const utc_offset = parseFloat($(containerId + "-utc").value);
+        if (isNaN(longitude) || isNaN(utc_offset)) {
+          return { error: `${label}: fill in longitude and time zone (or locate a city)` };
+        }
+        const out = { year, month, day, longitude, utc_offset, gender: $(containerId + "-gender").value };
+        if (time) {
+          const [hour, minute] = time.split(":").map(Number);
+          out.hour = hour; out.minute = minute;
+        }
+        return out;
+      },
+    };
+  }
+
+  const personA = buildPersonForm("person-a", "Person A");
+  const personB = buildPersonForm("person-b", "Person B");
+
+  async function geocodeCity(city, onSuccess, onError, onFinally) {
+    try {
+      const res = await fetch("/api/geocode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ city }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Locate failed");
+      onSuccess(data);
+    } catch (e) {
+      if (onError) onError(e.message);
+    } finally {
+      if (onFinally) onFinally();
+    }
+  }
+
+  // =======================================================================
+  // COMPATIBILITY
+  // =======================================================================
+  $("compat-btn").addEventListener("click", async () => {
+    const a = personA.read();
+    const b = personB.read();
+    if (a.error) return setStatus(compatStatus, a.error, true);
+    if (b.error) return setStatus(compatStatus, b.error, true);
+
+    const btn = $("compat-btn");
+    btn.disabled = true;
+    setStatus(compatStatus, "Computing both charts…");
+    try {
+      const res = await fetch("/api/compatibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ a, b }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Compatibility check failed");
+
+      compatResult.classList.remove("hidden");
+      renderCompatCharts(data);
+      renderCompatScore(data.compatibility);
+      setStatus(compatStatus, "Charts computed ✓ — generating AI reading…");
+      compatResult.scrollIntoView({ behavior: "smooth" });
+
+      // Stream the LLM compatibility analysis
+      compatBox.textContent = "Thinking…";
+      try {
+        const full = await streamAnswer(
+          "/api/analyze_compatibility",
+          { a: data.a, b: data.b, compatibility: data.compatibility },
+          (text) => { compatBox.textContent = text; }
+        );
+        if (!full) compatBox.textContent = "(no answer returned)";
+      } catch (err) {
+        compatBox.textContent = "Error: " + err.message;
+      }
+      setStatus(compatStatus, "Compatibility analysis complete ✓");
+    } catch (err) {
+      setStatus(compatStatus, err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  function renderCompatCharts(data) {
+    compatCharts.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "compat-chart-row";
+    const aWrap = document.createElement("div");
+    aWrap.className = "compat-chart-col";
+    aWrap.innerHTML = `<h3>Person A</h3>`;
+    renderChartInto(aWrap, data.a);
+    const bWrap = document.createElement("div");
+    bWrap.className = "compat-chart-col";
+    bWrap.innerHTML = `<h3>Person B</h3>`;
+    renderChartInto(bWrap, data.b);
+    wrap.appendChild(aWrap);
+    wrap.appendChild(bWrap);
+    compatCharts.appendChild(wrap);
+  }
+
+  function renderCompatScore(compat) {
+    compatScore.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "compat-score-box";
+    const score = compat.score;
+    const color = score >= 75 ? "#2e7d32" : score >= 60 ? "#b8860b" : score >= 45 ? "#c62828" : "#8b0000";
+    box.innerHTML =
+      `<div class="cs-top">
+         <div class="cs-score" style="--score-color:${color}"><span>${score}</span>/100</div>
+         <div class="cs-verdict">${esc(compat.verdict)}</div>
+       </div>
+       <div class="cs-dm"><strong>Day Masters:</strong> ${esc(compat.day_master.a)} &amp; ${esc(compat.day_master.b)} — ${esc(compat.day_master.relation)}</div>`;
+
+    const list = document.createElement("div");
+    list.className = "cs-lists";
+    if (compat.harmonies && compat.harmonies.length) {
+      list.innerHTML += `<div class="cs-good"><strong>Six Harmonies (六合):</strong> ${compat.harmonies.map(h => `${esc(h.a_en)} (${esc(h.a)}) + ${esc(h.b_en)} (${esc(h.b)})`).join(" · ")}</div>`;
+    }
+    if (compat.three_harmonies && compat.three_harmonies.length) {
+      list.innerHTML += `<div class="cs-good"><strong>Three Harmonies (三合):</strong> ${compat.three_harmonies.map(t => `${esc(t.a_en)} (${esc(t.a)}) + ${esc(t.b_en)} (${esc(t.b)})`).join(" · ")}</div>`;
+    }
+    if (compat.clashes && compat.clashes.length) {
+      list.innerHTML += `<div class="cs-bad"><strong>Clashes (相冲):</strong> ${compat.clashes.map(c => `${esc(c.a_en)} (${esc(c.a)}) × ${esc(c.b_en)} (${esc(c.b)})`).join(" · ")}</div>`;
+    }
+    if (!list.innerHTML) list.innerHTML = `<div class="cs-neutral">No strong branch harmonies or clashes detected.</div>`;
+    box.appendChild(list);
+    compatScore.appendChild(box);
+  }
+
+  // =======================================================================
+  // CHART RENDERING (shared)
+  // =======================================================================
+  function renderChartInto(container, chart) {
+    const dm = chart.day_master;
+    const meta = document.createElement("div");
+    meta.className = "chart-meta";
+    meta.innerHTML =
+      `<span class="chip">Day Master: <strong>${esc(dm.stem)}</strong> (${esc(dm.element_en)}, ${esc(dm.yin_yang_en)})</span>` +
+      `<span class="chip">True Solar Time: ${esc(chart.true_solar_time.slice(11, 16))}</span>` +
+      `<span class="chip">Shi Chen: ${esc(chart.shichen.name)} (${esc(chart.shichen.range)})</span>`;
+
+    const pillars = document.createElement("div");
+    pillars.className = "pillars";
+    chart.pillars.forEach((p) => {
+      const cell = document.createElement("div");
+      cell.className = "pillar";
+      if (!p.known) {
+        cell.innerHTML =
+          `<div class="p-name">${esc(p.name_en)} Pillar</div>` +
+          `<div class="char" style="color:#999">?</div>` +
+          `<div class="p-sub">Unknown</div>`;
+        pillars.appendChild(cell);
+        return;
+      }
+      cell.innerHTML =
+        `<div class="p-name">${esc(p.name_en)} Pillar</div>` +
+        `<div class="char" style="color:${p.stem_color}">${esc(p.stem)}</div>` +
+        `<div class="char" style="color:${p.branch_color}">${esc(p.branch)}</div>` +
+        `<div class="p-sub">${esc(p.stem_element_en)} · ${esc(p.branch_element_en)}</div>` +
+        `<div class="p-sub">Na Yin: ${esc(p.nayin)}</div>` +
+        `<div class="p-ten">${esc(p.ten_god_en)}</div>`;
+      pillars.appendChild(cell);
+    });
+
+    const tally = document.createElement("div");
+    tally.className = "tally";
+    Object.entries(chart.element_tally).forEach(([el, n]) => {
+      const item = document.createElement("span");
+      item.className = "t-item";
+      item.style.background = ELEMENT_COLOR[el];
+      item.textContent = `${ELEMENT_EN[el] || el} ${n}`;
+      tally.appendChild(item);
+    });
+
+    const holder = document.createElement("div");
+    holder.appendChild(meta);
+    holder.appendChild(pillars);
+    holder.appendChild(tally);
+
+    if (chart.luck_periods) {
+      const luck = chart.luck_periods;
+      const box = document.createElement("div");
+      box.className = "luck";
+      box.innerHTML =
+        `<h3>Luck Periods (Da Yun) · ${esc(luck.direction_en)} · start at ` +
+        `age ${luck.start_age.years}y ${luck.start_age.months}m ${luck.start_age.days}d</h3>`;
+      const table = document.createElement("div");
+      table.className = "luck-table";
+      luck.periods.forEach((p) => {
+        const cell = document.createElement("div");
+        cell.className = "luck-cell";
+        cell.innerHTML =
+          `<div class="l-age">ages ${p.start_age}-${p.end_age}</div>` +
+          `<div class="l-char" style="color:${p.stem_color}">${esc(p.stem)}${esc(p.branch)}</div>` +
+          `<div class="l-ten">${esc(p.ten_god_en)}</div>` +
+          `<div class="l-age">${esc(p.nayin)}</div>`;
+        table.appendChild(cell);
+      });
+      box.appendChild(table);
+      holder.appendChild(box);
+    }
+
+    container.appendChild(holder);
+  }
+
+  // =======================================================================
+  // COMMON QUESTIONS + CHAT
+  // =======================================================================
+  function renderCommonQuestions() {
+    qGrid.innerHTML = "";
+    COMMON_QUESTIONS.forEach((q) => {
+      const card = document.createElement("div");
+      card.className = "q-card";
+      card.innerHTML =
+        `<div class="q-title">${esc(q.title)}</div>` +
+        `<div class="q-desc">${esc(q.desc)}</div>` +
+        `<div class="q-answer hidden"></div>` +
+        `<div class="q-actions">` +
+        `<button type="button" class="btn btn-small btn-analyze">Analyze</button>` +
+        `<button type="button" class="btn btn-small btn-copy hidden">Copy</button>` +
+        `</div>`;
+      const answerEl = card.querySelector(".q-answer");
+      const analyzeBtn = card.querySelector(".btn-analyze");
+      const copyBtn = card.querySelector(".btn-copy");
+
+      async function analyze() {
+        if (analyzeBtn.disabled) return;
+        analyzeBtn.disabled = true;
+        analyzeBtn.textContent = "Analyzing…";
+        copyBtn.classList.add("hidden");
+        answerEl.classList.remove("hidden");
+        answerEl.textContent = "";
+        try {
+          const full = await streamAnswer("/api/analyze",
+            { chart: currentChart, question: q.prompt },
+            (text) => { answerEl.textContent = text; });
+          if (!full) answerEl.textContent = "(no answer returned)";
+          analyzeBtn.textContent = "Regenerate";
+          copyBtn.classList.remove("hidden");
+        } catch (err) {
+          answerEl.textContent = "Error: " + err.message;
+          analyzeBtn.textContent = "Retry";
+        } finally {
+          analyzeBtn.disabled = false;
+        }
+      }
+
+      analyzeBtn.addEventListener("click", (e) => { e.preventDefault(); analyze(); });
+      copyBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        copyText(answerEl.textContent || "", copyBtn);
+      });
+      qGrid.appendChild(card);
+    });
+  }
+
+  chatForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const question = chatInput.value.trim();
+    if (!question || !currentChart) return;
+    chatInput.value = "";
+    addMsg("user", question);
+    const aiMsg = addMsg("ai", "Thinking…");
+    let started = false;
+    try {
+      const full = await streamAnswer("/api/analyze",
+        { chart: currentChart, question },
+        (text) => {
+          if (!started) { aiMsg.textContent = ""; started = true; }
+          aiMsg.textContent = text;
+          chatLog.scrollTop = chatLog.scrollHeight;
+        });
+      if (!full) aiMsg.textContent = "(no answer returned)";
+    } catch (err) {
+      aiMsg.textContent = "Error: " + err.message;
+    }
+    chatLog.scrollTop = chatLog.scrollHeight;
+  });
+})();

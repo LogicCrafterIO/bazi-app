@@ -1,0 +1,17 @@
+# Render Blueprint — deploys the BaZi app as a free Docker web service.
+# After deploying, set the OLLAMA_API_KEY secret in the Render dashboard
+# (Dashboard → your service → Environment), otherwise the LLM won't work.
+services:
+  - type: web
+    name: bazi-app
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: OLLAMA_BASE_URL
+        value: https://ollama.com/v1
+      - key: OLLAMA_MODEL
+        value: glm-5.3-flash
+      - key: OLLAMA_API_KEY
+        sync: false   # set this yourself in the Render dashboard

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BaZi Analysis · 八字命理</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="bg-decor" aria-hidden="true"></div>
+
+  <header class="hero">
+    <h1>BaZi Analysis</h1>
+    <p class="subtitle">Four Pillars chart, precisely computed from true solar time &amp; solar terms · AI-powered interpretation</p>
+  </header>
+
+  <main class="container">
+    <!-- ============ MODE TOGGLE ============ -->
+    <div class="mode-toggle" id="mode-toggle">
+      <button type="button" class="mode-btn active" data-mode="single">Single Chart</button>
+      <button type="button" class="mode-btn" data-mode="compat">Compatibility</button>
+    </div>
+
+    <!-- ============ SINGLE CHART MODE ============ -->
+    <div class="mode-panel" id="panel-single">
+      <section class="card" id="input-card">
+        <h2>Birth Information</h2>
+        <form id="bazi-form">
+          <div class="grid">
+            <div class="field">
+              <label for="dob">Date of Birth</label>
+              <input type="date" id="dob" required />
+            </div>
+            <div class="field">
+              <label for="time">Time of Birth <span class="opt">(optional)</span></label>
+              <input type="time" id="time" />
+              <p class="hint">Leave blank if unknown — the hour pillar will be skipped.</p>
+            </div>
+            <div class="field">
+              <label for="gender">Gender</label>
+              <select id="gender">
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="city">Place of Birth (City)</label>
+            <div class="city-row">
+              <input type="text" id="city" placeholder="e.g. Beijing, New York, London…" />
+              <button type="button" id="geocode-btn" class="btn btn-secondary">Locate</button>
+            </div>
+            <p class="hint">Type a city and click "Locate" to auto-fill its longitude &amp; time zone, or enter the coordinates below manually.</p>
+          </div>
+
+          <div class="grid">
+            <div class="field">
+              <label for="longitude">Longitude (East positive)</label>
+              <input type="number" id="longitude" step="any" placeholder="e.g. 116.4074" />
+            </div>
+            <div class="field">
+              <label for="utc_offset">Time Zone (UTC offset, hours)</label>
+              <input type="number" id="utc_offset" step="any" placeholder="e.g. 8" />
+            </div>
+          </div>
+
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" id="compute-btn">Compute Chart</button>
+          </div>
+          <p class="status" id="status"></p>
+        </form>
+      </section>
+
+      <section class="card hidden" id="result-card">
+        <h2>Four Pillars Chart</h2>
+        <div id="chart"></div>
+      </section>
+
+      <section class="card hidden" id="chat-card">
+        <h2>AI Interpretation</h2>
+        <div class="common-questions">
+          <h3>Common Questions</h3>
+          <p class="hint">Click a topic to get an instant reading. Each answer streams in as it is generated.</p>
+          <div class="q-grid" id="q-grid"></div>
+        </div>
+        <div class="chat-section">
+          <h3>Ask a Specific Question</h3>
+          <div class="chat-log" id="chat-log"></div>
+          <form id="chat-form" class="chat-form">
+            <input type="text" id="chat-input" placeholder="Ask anything about your chart…" autocomplete="off" />
+            <button type="submit" class="btn btn-primary">Ask</button>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============ COMPATIBILITY MODE ============ -->
+    <div class="mode-panel hidden" id="panel-compat">
+      <div class="compat-grid">
+        <section class="card person-card">
+          <h2>Person A</h2>
+          <div id="person-a"></div>
+        </section>
+        <section class="card person-card">
+          <h2>Person B</h2>
+          <div id="person-b"></div>
+        </section>
+      </div>
+
+      <div class="actions center-actions">
+        <button type="button" class="btn btn-primary" id="compat-btn">Check Romantic Compatibility</button>
+      </div>
+      <p class="status" id="compat-status"></p>
+
+      <section class="card hidden" id="compat-result">
+        <h2>Compatibility Analysis</h2>
+        <div id="compat-charts"></div>
+        <div id="compat-score"></div>
+        <div class="compat-analysis">
+          <h3>AI Compatibility Reading</h3>
+          <div class="msg ai" id="compat-analysis-box"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <p>BaZi is a traditional cultural reference, provided for entertainment and self-understanding only. It is not a basis for any decision.</p>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
