@@ -25,11 +25,15 @@
   const compatCharts = $("compat-charts");
   const compatScore = $("compat-score");
   const compatBox = $("compat-analysis-box");
+  const compatChatForm = $("compat-chat-form");
+  const compatChatInput = $("compat-chat-input");
+  const compatChatLog = $("compat-chat-log");
 
   // mobile-friendly date field for the single-chart form
   const singleDate = buildDateField($("dob-field"), "dob");
 
   let currentChart = null;
+  let currentCompat = null; // { a, b, compatibility } for the compatibility chat
 
   // ---------- common questions ----------
   const COMMON_QUESTIONS = [
@@ -168,7 +172,8 @@
     };
   }
 
-  function addMsg(role, text) {
+  function addMsg(role, text, log) {
+    const target = log || chatLog;
     const div = document.createElement("div");
     div.className = "msg " + role;
     div.textContent = text;
@@ -180,8 +185,8 @@
       copyBtn.addEventListener("click", () => copyText(div.textContent, copyBtn));
       div.appendChild(copyBtn);
     }
-    chatLog.appendChild(div);
-    chatLog.scrollTop = chatLog.scrollHeight;
+    target.appendChild(div);
+    target.scrollTop = target.scrollHeight;
     return div;
   }
 
@@ -429,6 +434,7 @@
       compatResult.classList.remove("hidden");
       renderCompatCharts(data);
       renderCompatScore(data.compatibility);
+      currentCompat = { a: data.a, b: data.b, compatibility: data.compatibility };
       setStatus(compatStatus, "Charts computed ✓ — generating AI reading…");
       compatResult.scrollIntoView({ behavior: "smooth" });
 
@@ -646,5 +652,29 @@
       aiMsg.textContent = "Error: " + err.message;
     }
     chatLog.scrollTop = chatLog.scrollHeight;
+  });
+
+  // Compatibility follow-up chat
+  compatChatForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const question = compatChatInput.value.trim();
+    if (!question || !currentCompat) return;
+    compatChatInput.value = "";
+    addMsg("user", question, compatChatLog);
+    const aiMsg = addMsg("ai", "Thinking…", compatChatLog);
+    let started = false;
+    try {
+      const full = await streamAnswer("/api/analyze_compatibility",
+        { a: currentCompat.a, b: currentCompat.b, compatibility: currentCompat.compatibility, question },
+        (text) => {
+          if (!started) { aiMsg.innerHTML = ""; started = true; }
+          aiMsg.innerHTML = renderMarkdown(text);
+          compatChatLog.scrollTop = compatChatLog.scrollHeight;
+        });
+      if (!full) aiMsg.textContent = "(no answer returned)";
+    } catch (err) {
+      aiMsg.textContent = "Error: " + err.message;
+    }
+    compatChatLog.scrollTop = compatChatLog.scrollHeight;
   });
 })();

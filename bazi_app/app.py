@@ -237,7 +237,8 @@ def api_analyze_compatibility():
         return jsonify({"error": "Missing chart or compatibility data"}), 400
 
     prompt = build_compatibility_text(chart_a, chart_b, compat)
-    messages = llm.build_messages(prompt, "Please analyze this romantic compatibility.")
+    question = data.get("question") or "Please analyze this romantic compatibility."
+    messages = llm.build_messages(prompt, question)
 
     def generate():
         try:
