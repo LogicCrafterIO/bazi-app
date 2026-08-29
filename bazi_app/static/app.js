@@ -26,6 +26,9 @@
   const compatScore = $("compat-score");
   const compatBox = $("compat-analysis-box");
 
+  // mobile-friendly date field for the single-chart form
+  const singleDate = buildDateField($("dob-field"), "dob");
+
   let currentChart = null;
 
   // ---------- common questions ----------
@@ -56,6 +59,88 @@
     const d = document.createElement("div");
     d.textContent = s;
     return d.innerHTML;
+  }
+
+  // ---------- markdown rendering (safe: escape HTML first) ----------
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function inlineMd(s) {
+    let h = escapeHtml(s);
+    h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
+    h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    h = h.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    return h;
+  }
+
+  function renderMarkdown(text) {
+    const lines = String(text || "").split("\n");
+    let html = "";
+    let inUl = false, inOl = false;
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) {
+        if (inUl) { html += "</ul>"; inUl = false; }
+        if (inOl) { html += "</ol>"; inOl = false; }
+        continue;
+      }
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) {
+        if (inUl) { html += "</ul>"; inUl = false; }
+        if (inOl) { html += "</ol>"; inOl = false; }
+        const level = Math.min(h[1].length + 1, 4);
+        html += `<h${level}>${inlineMd(h[2])}</h${level}>`;
+        continue;
+      }
+      const ul = line.match(/^[-*]\s+(.*)$/);
+      if (ul) {
+        if (inOl) { html += "</ol>"; inOl = false; }
+        if (!inUl) { html += "<ul>"; inUl = true; }
+        html += `<li>${inlineMd(ul[1])}</li>`;
+        continue;
+      }
+      const ol = line.match(/^\d+[.)]\s+(.*)$/);
+      if (ol) {
+        if (inUl) { html += "</ul>"; inUl = false; }
+        if (!inOl) { html += "<ol>"; inOl = true; }
+        html += `<li>${inlineMd(ol[1])}</li>`;
+        continue;
+      }
+      if (inUl) { html += "</ul>"; inUl = false; }
+      if (inOl) { html += "</ol>"; inOl = false; }
+      html += `<p>${inlineMd(line)}</p>`;
+    }
+    if (inUl) html += "</ul>";
+    if (inOl) html += "</ol>";
+    return html;
+  }
+
+  // ---------- mobile-friendly date field (year/month/day dropdowns) ----------
+  function buildDateField(container, prefix) {
+    const now = new Date().getFullYear();
+    const startYear = 1900;
+    let html = `<div class="date-row">`;
+    html += `<select id="${prefix}-year" class="date-sel" aria-label="Year">`;
+    for (let y = now; y >= startYear; y--) html += `<option value="${y}">${y}</option>`;
+    html += `</select>`;
+    html += `<select id="${prefix}-month" class="date-sel" aria-label="Month">`;
+    for (let m = 1; m <= 12; m++) html += `<option value="${m}">${m}</option>`;
+    html += `</select>`;
+    html += `<select id="${prefix}-day" class="date-sel" aria-label="Day">`;
+    for (let d = 1; d <= 31; d++) html += `<option value="${d}">${d}</option>`;
+    html += `</select>`;
+    html += `</div>`;
+    container.innerHTML = html;
+    return {
+      read() {
+        return {
+          year: parseInt($(prefix + "-year").value, 10),
+          month: parseInt($(prefix + "-month").value, 10),
+          day: parseInt($(prefix + "-day").value, 10),
+        };
+      },
+    };
   }
 
   function addMsg(role, text) {
@@ -149,10 +234,8 @@
   // SINGLE CHART
   // =======================================================================
   function readSingleInput() {
-    const dob = $("dob").value;
+    const { year, month, day } = singleDate.read();
     const time = $("time").value;
-    if (!dob) return { error: "Please enter date of birth" };
-    const [year, month, day] = dob.split("-").map(Number);
     const longitude = parseFloat($("longitude").value);
     const utc_offset = parseFloat($("utc_offset").value);
     if (isNaN(longitude) || isNaN(utc_offset)) {
@@ -219,7 +302,7 @@
     container.innerHTML =
       `<div class="grid">
          <div class="field"><label for="${containerId}-dob">Date of Birth</label>
-           <input type="date" id="${containerId}-dob" required /></div>
+           <div id="${containerId}-dob-field" class="date-field"></div></div>
          <div class="field"><label for="${containerId}-time">Time of Birth <span class="opt">(optional)</span></label>
            <input type="time" id="${containerId}-time" />
            <p class="hint">Leave blank if unknown.</p></div>
@@ -240,6 +323,8 @@
            <input type="number" id="${containerId}-utc" step="any" /></div>
        </div>`;
 
+    const dateField = buildDateField($(containerId + "-dob-field"), containerId + "-dob");
+
     container.querySelector(".loc-btn").addEventListener("click", () => {
       const city = $((containerId) + "-city").value.trim();
       if (!city) return;
@@ -255,10 +340,8 @@
 
     return {
       read() {
-        const dob = $(containerId + "-dob").value;
+        const { year, month, day } = dateField.read();
         const time = $(containerId + "-time").value;
-        if (!dob) return { error: `${label}: enter date of birth` };
-        const [year, month, day] = dob.split("-").map(Number);
         const longitude = parseFloat($(containerId + "-longitude").value);
         const utc_offset = parseFloat($(containerId + "-utc").value);
         if (isNaN(longitude) || isNaN(utc_offset)) {
@@ -327,7 +410,7 @@
         const full = await streamAnswer(
           "/api/analyze_compatibility",
           { a: data.a, b: data.b, compatibility: data.compatibility },
-          (text) => { compatBox.textContent = text; }
+          (text) => { compatBox.innerHTML = renderMarkdown(text); }
         );
         if (!full) compatBox.textContent = "(no answer returned)";
       } catch (err) {
@@ -493,7 +576,7 @@
         try {
           const full = await streamAnswer("/api/analyze",
             { chart: currentChart, question: q.prompt },
-            (text) => { answerEl.textContent = text; });
+            (text) => { answerEl.innerHTML = renderMarkdown(text); });
           if (!full) answerEl.textContent = "(no answer returned)";
           analyzeBtn.textContent = "Regenerate";
           copyBtn.classList.remove("hidden");
@@ -526,8 +609,8 @@
       const full = await streamAnswer("/api/analyze",
         { chart: currentChart, question },
         (text) => {
-          if (!started) { aiMsg.textContent = ""; started = true; }
-          aiMsg.textContent = text;
+          if (!started) { aiMsg.innerHTML = ""; started = true; }
+          aiMsg.innerHTML = renderMarkdown(text);
           chatLog.scrollTop = chatLog.scrollHeight;
         });
       if (!full) aiMsg.textContent = "(no answer returned)";

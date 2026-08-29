@@ -170,6 +170,29 @@ body {
 }
 .hint { font-size: 0.8rem; color: var(--muted); margin: 0.3rem 0 0; }
 
+/* ---- Date dropdowns (mobile-friendly) ---- */
+.date-row { display: flex; gap: 0.4rem; }
+.date-sel {
+  flex: 1;
+  padding: 0.6rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 1rem;
+  background: #fff;
+  color: var(--ink);
+  min-width: 0;
+}
+.date-sel:focus { outline: 2px solid var(--accent-2); border-color: transparent; }
+
+/* ---- Markdown content ---- */
+code {
+  background: rgba(0, 0, 0, 0.06);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+  font-size: 0.9em;
+}
+em { font-style: italic; }
+
 .city-row { display: flex; gap: 0.5rem; }
 .city-row input { flex: 1; }
 
