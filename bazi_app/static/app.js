@@ -47,6 +47,18 @@
     { title: "Overall Life Fortune", desc: "A complete overview of your life path", prompt: "Give an overall overview of my life fortune." },
   ];
 
+  const COMPAT_QUESTIONS = [
+    { title: "How A Should Chase B", desc: "How Person A can win over Person B", prompt: "How should Person A pursue and win over Person B? Give specific, effective strategies based on both charts." },
+    { title: "How B Should Chase A", desc: "How Person B can win over Person A", prompt: "How should Person B pursue and win over Person A? Give specific, effective strategies based on both charts." },
+    { title: "Effective Strategies", desc: "Best ways to build attraction & a lasting bond", prompt: "What are the most effective strategies for this couple to build attraction and a lasting, healthy bond? Give concrete, actionable advice." },
+    { title: "Marriage Timing", desc: "Best time for this couple to marry", prompt: "When is the best time for this couple to get married, and what should they consider?" },
+    { title: "Communication Style", desc: "How to avoid misunderstandings", prompt: "How should this couple communicate to avoid misunderstandings and stay close?" },
+    { title: "Long-Term Potential", desc: "Where this relationship is headed", prompt: "What is the long-term potential of this relationship, and what could threaten it?" },
+    { title: "Conflict Resolution", desc: "How to handle disagreements", prompt: "How should this couple resolve conflicts constructively?" },
+    { title: "Family & In-Laws", desc: "How family affects the pairing", prompt: "How will family and in-laws affect this relationship, and how should they handle it?" },
+    { title: "Career & Wealth Together", desc: "How they support each other", prompt: "How do these two support each other's career and wealth, and what should they build together?" },
+  ];
+
   const ELEMENT_COLOR = {
     "木": "#2e7d32", "火": "#c62828", "土": "#8d6e63", "金": "#b8860b", "水": "#1565c0",
     Wood: "#2e7d32", Fire: "#c62828", Earth: "#8d6e63", Metal: "#b8860b", Water: "#1565c0",
@@ -435,6 +447,7 @@
       renderCompatCharts(data);
       renderCompatScore(data.compatibility);
       currentCompat = { a: data.a, b: data.b, compatibility: data.compatibility };
+      renderCompatQuestions();
       setStatus(compatStatus, "Charts computed ✓ — generating AI reading…");
       compatResult.scrollIntoView({ behavior: "smooth" });
 
@@ -655,11 +668,8 @@
   });
 
   // Compatibility follow-up chat
-  compatChatForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const question = compatChatInput.value.trim();
+  async function askCompat(question) {
     if (!question || !currentCompat) return;
-    compatChatInput.value = "";
     addMsg("user", question, compatChatLog);
     const aiMsg = addMsg("ai", "Thinking…", compatChatLog);
     let started = false;
@@ -676,5 +686,29 @@
       aiMsg.textContent = "Error: " + err.message;
     }
     compatChatLog.scrollTop = compatChatLog.scrollHeight;
+  }
+
+  compatChatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const question = compatChatInput.value.trim();
+    if (!question) return;
+    compatChatInput.value = "";
+    askCompat(question);
   });
+
+  // Quick-question buttons for the compatibility chat
+  function renderCompatQuestions() {
+    const grid = $("compat-questions");
+    if (!grid) return;
+    grid.innerHTML = "";
+    COMPAT_QUESTIONS.forEach((q) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-small compat-q-btn";
+      btn.textContent = q.title;
+      btn.title = q.desc;
+      btn.addEventListener("click", () => askCompat(q.prompt));
+      grid.appendChild(btn);
+    });
+  }
 })();

@@ -333,6 +333,9 @@ em { font-style: italic; }
 .q-card.loading { border-color: var(--accent-2); }
 
 .chat-section { border-top: 1px solid var(--line); padding-top: 1.2rem; }
+.compat-questions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0.8rem; }
+.compat-q-btn { background: #fff; border: 1px solid var(--line); color: var(--ink); }
+.compat-q-btn:hover { border-color: var(--accent-2); color: var(--accent-2); }
 
 .suggestions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
 .suggestions .s-chip {
