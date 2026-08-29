@@ -75,26 +75,52 @@
   }
 
   function renderMarkdown(text) {
-    const lines = String(text || "").split("\n");
+    // Normalize: put headers on their own lines even if the model wrote them
+    // inline (e.g. "##ChartOverview**丙**...").
+    let t = String(text || "").replace(/(#{1,4})\s*/g, "\n$1 ");
+    const lines = t.split("\n");
     let html = "";
     let inUl = false, inOl = false;
+    let para = [];
+
+    function flushPara() {
+      if (!para.length) return;
+      const joined = para.join(" ");
+      para = [];
+      // Break long single-line runs into short paragraphs at sentence boundaries.
+      const sentences = joined.split(/(?<=[.!?])\s+/).filter(Boolean);
+      if (sentences.length > 1 && joined.length > 200) {
+        for (let i = 0; i < sentences.length; i += 3) {
+          html += `<p>${inlineMd(sentences.slice(i, i + 3).join(" "))}</p>`;
+        }
+      } else {
+        html += `<p>${inlineMd(joined)}</p>`;
+      }
+    }
+    function closeLists() {
+      if (inUl) { html += "</ul>"; inUl = false; }
+      if (inOl) { html += "</ol>"; inOl = false; }
+    }
+
     for (const raw of lines) {
       const line = raw.trim();
-      if (!line) {
-        if (inUl) { html += "</ul>"; inUl = false; }
-        if (inOl) { html += "</ol>"; inOl = false; }
-        continue;
-      }
-      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (!line) { flushPara(); closeLists(); continue; }
+      const h = line.match(/^(#{1,4})\s*(.+)$/);
       if (h) {
-        if (inUl) { html += "</ul>"; inUl = false; }
-        if (inOl) { html += "</ol>"; inOl = false; }
+        flushPara(); closeLists();
         const level = Math.min(h[1].length + 1, 4);
-        html += `<h${level}>${inlineMd(h[2])}</h${level}>`;
+        // Header title = up to the first bold marker or sentence end; the rest
+        // of the line (if the model glued body text to the header) becomes a paragraph.
+        const m = h[2].match(/^(.+?)(?=\*\*|[.!?。]|$)/);
+        const title = (m && m[1].trim()) || h[2];
+        html += `<h${level}>${inlineMd(title)}</h${level}>`;
+        const rest = h[2].slice(title.length).trim();
+        if (rest) para.push(rest);
         continue;
       }
       const ul = line.match(/^[-*]\s+(.*)$/);
       if (ul) {
+        flushPara();
         if (inOl) { html += "</ol>"; inOl = false; }
         if (!inUl) { html += "<ul>"; inUl = true; }
         html += `<li>${inlineMd(ul[1])}</li>`;
@@ -102,17 +128,16 @@
       }
       const ol = line.match(/^\d+[.)]\s+(.*)$/);
       if (ol) {
+        flushPara();
         if (inUl) { html += "</ul>"; inUl = false; }
         if (!inOl) { html += "<ol>"; inOl = true; }
         html += `<li>${inlineMd(ol[1])}</li>`;
         continue;
       }
-      if (inUl) { html += "</ul>"; inUl = false; }
-      if (inOl) { html += "</ol>"; inOl = false; }
-      html += `<p>${inlineMd(line)}</p>`;
+      para.push(line);
     }
-    if (inUl) html += "</ul>";
-    if (inOl) html += "</ol>";
+    flushPara();
+    closeLists();
     return html;
   }
 
@@ -210,7 +235,10 @@
         const payload = line.slice(6);
         if (payload === "[DONE]") continue;
         if (payload.startsWith("[ERROR]")) throw new Error(payload.slice(7));
-        full += payload;
+        // Deltas are JSON-encoded by the backend so newlines survive SSE framing.
+        let text;
+        try { text = JSON.parse(payload); } catch (_) { text = payload; }
+        full += text;
         onDelta(full);
       }
     }

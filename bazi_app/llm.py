@@ -27,7 +27,15 @@ Your task is to provide professional, accurate, and insightful BaZi analysis bas
 3. When discussing Luck Periods (Da Yun) or Annual Fortune (Liu Nian), relate them to the client's current age and the phase of life they are in.
 4. Give concrete, actionable interpretations across all areas of life (personality, career, wealth, relationships, health, education, children, family, and yearly fortune).
 5. Stay objective: BaZi is a traditional cultural reference, not superstition. Never promise absolute outcomes.
-6. Always reply in English."""
+6. Always reply in English.
+
+FORMATTING (very important — your output is rendered as Markdown):
+- Use "## " for section headings (e.g. "## Personality", "## Career & Wealth").
+- Separate paragraphs with a blank line. Keep paragraphs short (2-4 sentences).
+- Use "- " bullet lists for lists of points, and "1. " for numbered steps.
+- Use **bold** ONLY for a few key terms or short phrases (e.g. the day master, a key star). Do NOT bold whole sentences or most of the text.
+- Do not put everything in one long paragraph — break it into clear sections and short paragraphs.
+- Do not use raw HTML or code fences."""
 
 
 def _headers() -> dict:

@@ -10,6 +10,7 @@ Routes:
 from __future__ import annotations
 
 import os
+import json
 from datetime import datetime
 
 import requests
@@ -216,7 +217,9 @@ def api_analyze():
     def generate():
         try:
             for delta in llm.chat_stream(messages):
-                yield f"data: {delta}\n\n"
+                # JSON-encode each delta so newlines inside the content do not
+                # break SSE framing (a raw newline would terminate the event).
+                yield f"data: {json.dumps(delta)}\n\n"
         except requests.RequestException as e:
             yield f"data: [ERROR] {e}\n\n"
         yield "data: [DONE]\n\n"
@@ -239,7 +242,9 @@ def api_analyze_compatibility():
     def generate():
         try:
             for delta in llm.chat_stream(messages):
-                yield f"data: {delta}\n\n"
+                # JSON-encode each delta so newlines inside the content do not
+                # break SSE framing (a raw newline would terminate the event).
+                yield f"data: {json.dumps(delta)}\n\n"
         except requests.RequestException as e:
             yield f"data: [ERROR] {e}\n\n"
         yield "data: [DONE]\n\n"
