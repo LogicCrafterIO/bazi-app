@@ -48,6 +48,25 @@ Open http://localhost:5000
 | `OLLAMA_REASONING_EFFORT` | `low`            | Disables the model's reasoning pass (prevents empty answers) |
 | `PORT`            | `5000`                   | Web server port                      |
 
+## City lookup
+
+Enter a city (for example, `Kuala Lumpur, Malaysia`, `Sydney, Australia`, or
+`北京, China`) and click **Locate**. The app uses the bundled
+[GeoNames cities15000 dataset](https://www.geonames.org/export/) instead of an
+external geocoding service. Location data is provided by GeoNames under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It covers major cities worldwide and supports many
+alternate and local names. If names match multiple cities, the lookup prefers
+an exact city name, then the most populous match. Include the country to narrow
+the search and check the displayed match before computing a chart. For smaller
+places not in the dataset, enter longitude and UTC offset manually.
+
+The app uses the birth date and time to determine the city's UTC offset,
+including daylight saving where applicable. Editing the location coordinates
+or UTC offset manually disables automatic timezone calculation for that form.
+
+If updating an existing local installation, rerun
+`./venv/bin/pip install -r requirements.txt` before restarting.
+
 ## API
 
 - `POST /api/bazi` — compute a chart. Body: `year, month, day, [hour, minute,]
@@ -59,7 +78,9 @@ Open http://localhost:5000
 - `POST /api/analyze` — streaming LLM analysis of one chart. Body: `{ chart, question }`.
 - `POST /api/analyze_compatibility` — streaming LLM romantic compatibility
   reading. Body: `{ a, b, compatibility }`.
-- `POST /api/geocode` — resolve a city name to longitude + UTC offset (Nominatim).
+- `POST /api/geocode` — resolve a `city` (optionally `City, Country`) to coordinates
+  and timezone. Pass `local_datetime` as an ISO 8601 birth date/time without a
+  UTC offset to get the offset at birth; otherwise the current offset is returned.
 
 ## Project layout
 
