@@ -291,6 +291,7 @@
       longitude, utc_offset,
       gender: $("gender").value,
     };
+    if ($("utc_offset").dataset.timezone) out.timezone = $("utc_offset").dataset.timezone;
     if (time) {
       const [hour, minute] = time.split(":").map(Number);
       out.hour = hour;
@@ -299,14 +300,10 @@
     return out;
   }
 
-  $("geocode-btn").addEventListener("click", () => {
-    const city = $("city").value.trim();
-    if (!city) return setStatus(statusEl, "Please enter a city name", true);
-    geocodeCity(city, (d) => {
-      $("longitude").value = d.lon;
-      $("utc_offset").value = d.utc_offset;
-      setStatus(statusEl, "Located: " + d.name);
-    }, (err) => setStatus(statusEl, err, true));
+  bindLocation({
+    city: $("city"), longitude: $("longitude"), offset: $("utc_offset"),
+    button: $("geocode-btn"), time: $("time"), dateField: singleDate,
+    onStatus: (message, error) => setStatus(statusEl, message, error),
   });
 
   form.addEventListener("submit", async (e) => {
@@ -358,7 +355,7 @@
        </div>
        <div class="field"><label for="${containerId}-city">Place of Birth</label>
          <div class="city-row">
-           <input type="text" id="${containerId}-city" placeholder="City name…" />
+           <input type="text" id="${containerId}-city" placeholder="e.g. Sydney, Australia" />
            <button type="button" class="btn btn-secondary loc-btn">Locate</button>
          </div></div>
        <div class="grid">
@@ -370,17 +367,11 @@
 
     const dateField = buildDateField($(containerId + "-dob-field"), containerId + "-dob");
 
-    container.querySelector(".loc-btn").addEventListener("click", () => {
-      const city = $((containerId) + "-city").value.trim();
-      if (!city) return;
-      const btn = container.querySelector(".loc-btn");
-      btn.disabled = true;
-      geocodeCity(city, (d) => {
-        $((containerId) + "-longitude").value = d.lon;
-        $((containerId) + "-utc").value = d.utc_offset;
-      }, () => {}, () => { btn.disabled = false; });
-      // re-enable after request completes
-      setTimeout(() => { btn.disabled = false; }, 20000);
+    const offset = $(containerId + "-utc");
+    bindLocation({
+      city: $(containerId + "-city"), longitude: $(containerId + "-longitude"), offset,
+      button: container.querySelector(".loc-btn"), time: $(containerId + "-time"), dateField,
+      onStatus: (message, error) => setStatus(compatStatus, `${label}: ${message}`, error),
     });
 
     return {
@@ -393,6 +384,7 @@
           return { error: `${label}: fill in longitude and time zone (or locate a city)` };
         }
         const out = { year, month, day, longitude, utc_offset, gender: $(containerId + "-gender").value };
+        if (offset.dataset.timezone) out.timezone = offset.dataset.timezone;
         if (time) {
           const [hour, minute] = time.split(":").map(Number);
           out.hour = hour; out.minute = minute;
@@ -405,21 +397,52 @@
   const personA = buildPersonForm("person-a", "Person A");
   const personB = buildPersonForm("person-b", "Person B");
 
-  async function geocodeCity(city, onSuccess, onError, onFinally) {
-    try {
-      const res = await fetch("/api/geocode", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ city }),
+  function bindLocation({ city, longitude, offset, button, time, dateField, onStatus }) {
+    let revision = 0;
+    for (const field of [longitude, offset]) {
+      field.addEventListener("input", () => {
+        revision++;
+        delete offset.dataset.timezone;
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Locate failed");
-      onSuccess(data);
-    } catch (e) {
-      if (onError) onError(e.message);
-    } finally {
-      if (onFinally) onFinally();
     }
+    city.addEventListener("input", () => {
+      revision++;
+      if (offset.dataset.timezone) {
+        longitude.value = "";
+        offset.value = "";
+        delete offset.dataset.timezone;
+        onStatus("City changed. Click Locate to update the location.");
+      }
+    });
+    button.addEventListener("click", async () => {
+      const query = city.value.trim();
+      if (!query) return onStatus("Please enter a city name", true);
+      const current = ++revision;
+      const { year, month, day } = dateField.read();
+      const pad = (value) => String(value).padStart(2, "0");
+      const local_datetime = `${year}-${pad(month)}-${pad(day)}T${time.value || "12:00"}`;
+      button.disabled = true;
+      try {
+        const res = await fetch("/api/geocode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ city: query, local_datetime }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !Number.isFinite(data.lon) || !Number.isFinite(data.utc_offset)) {
+          throw new Error(data?.error || "City lookup is unavailable. Enter longitude and UTC offset manually.");
+        }
+        if (current !== revision) return;
+        longitude.value = data.lon;
+        offset.value = data.utc_offset;
+        offset.dataset.timezone = data.timezone;
+        onStatus(`Located: ${data.name}`);
+      } catch (err) {
+        if (current === revision) onStatus(err.message, true);
+      } finally {
+        button.disabled = false;
+      }
+    });
   }
 
   // =======================================================================
