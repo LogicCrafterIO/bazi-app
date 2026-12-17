@@ -5,13 +5,14 @@ Routes:
   GET  /                 -> index page
   POST /api/bazi         -> compute the four pillars from DOB + time + location
   POST /api/analyze      -> LLM analysis of a chart for a free-form question
-  POST /api/geocode      -> resolve a city name to lat/long + timezone (Nominatim)
+  POST /api/geocode      -> resolve a city name to lat/long + timezone offline
 """
 from __future__ import annotations
 
 import os
 import json
 from datetime import datetime
+from zoneinfo import ZoneInfoNotFoundError
 
 import requests
 from flask import Flask, jsonify, render_template, request
@@ -19,20 +20,10 @@ from flask import Flask, jsonify, render_template, request
 from . import bazi as bazi_mod
 from . import llm
 from .bazi import ELEMENT_EN
+from .geocode import lookup_city
 from .solar import utc_offset_from_timezone_name
 
 app = Flask(__name__)
-
-# Lazy-initialized timezone finder (accurate tz from lat/lon)
-_tf = None
-
-
-def _timezone_finder():
-    global _tf
-    if _tf is None:
-        from timezonefinder import TimezoneFinder
-        _tf = TimezoneFinder()
-    return _tf
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -164,6 +155,12 @@ def _build_chart(data: dict) -> tuple:
     except ValueError as e:
         return None, f"Invalid date/time: {e}"
 
+    if data.get("timezone"):
+        try:
+            utc_offset = utc_offset_from_timezone_name(data["timezone"], local_dt)
+        except (ZoneInfoNotFoundError, ValueError, TypeError, OverflowError):
+            return None, "Invalid timezone; enter the UTC offset manually."
+
     chart = bazi_mod.compute_bazi(local_dt, longitude, utc_offset, hour_known=hour_known)
 
     # Compute luck periods (needs gender) — skip if hour unknown
@@ -255,34 +252,28 @@ def api_analyze_compatibility():
 
 @app.route("/api/geocode", methods=["POST"])
 def api_geocode():
-    data = request.get_json(force=True)
-    city = data.get("city", "").strip()
-    if not city:
-        return jsonify({"error": "Missing city name"}), 400
+    data = request.get_json(silent=True)
+    city = data.get("city") if isinstance(data, dict) else None
+    if not isinstance(city, str) or not city.strip() or len(city) > 200:
+        return jsonify({"error": "Enter a city name (up to 200 characters)."}), 400
     try:
-        resp = requests.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={"q": city, "format": "json", "limit": 1},
-            headers={"User-Agent": "bazi-app/1.0"},
-            timeout=15,
-        )
-        resp.raise_for_status()
-        results = resp.json()
-        if not results:
-            return jsonify({"error": "City not found"}), 404
-        r = results[0]
-        lat, lon = float(r["lat"]), float(r["lon"])
-        # Resolve timezone from coordinates (Nominatim rarely returns it)
-        tz_name = r.get("timezone") or _timezone_finder().timezone_at(lng=lon, lat=lat) or ""
-        return jsonify({
-            "name": r.get("display_name", city),
-            "lat": lat,
-            "lon": lon,
-            "timezone": tz_name,
-            "utc_offset": utc_offset_from_timezone_name(tz_name),
-        })
-    except requests.RequestException as e:
-        return jsonify({"error": f"Geocoding failed: {e}"}), 502
+        local_dt = datetime.fromisoformat(data["local_datetime"]) if data.get("local_datetime") else None
+        if local_dt is not None and local_dt.tzinfo is not None:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"error": "Enter a valid birth date and time first."}), 400
+    try:
+        place = lookup_city(city)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if place is None:
+        return jsonify({"error": "City not found. Try City, Country or enter longitude and UTC offset manually."}), 404
+    try:
+        place["utc_offset"] = utc_offset_from_timezone_name(place["timezone"], local_dt)
+    except (ZoneInfoNotFoundError, ValueError, OverflowError):
+        return jsonify({"error": "Could not resolve the timezone. Enter longitude and UTC offset manually."}), 422
+    return jsonify(place)
+
 
 
 if __name__ == "__main__":
