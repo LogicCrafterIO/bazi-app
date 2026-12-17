@@ -52,12 +52,10 @@ def to_true_solar_time(
     return local_dt + timedelta(minutes=tc)
 
 
-def utc_offset_from_timezone_name(tz_name: str) -> float:
-    """Best-effort UTC offset (hours) from an IANA timezone name."""
-    try:
-        from zoneinfo import ZoneInfo
-        from datetime import datetime as _dt
-        now = _dt.now(ZoneInfo(tz_name))
-        return now.utcoffset().total_seconds() / 3600.0
-    except Exception:
-        return 0.0
+def utc_offset_from_timezone_name(tz_name: str, local_dt: datetime | None = None) -> float:
+    """UTC offset in hours at the given local wall time (or now if omitted)."""
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo(tz_name)
+    zoned = datetime.now(zone) if local_dt is None else local_dt.replace(tzinfo=zone)
+    return zoned.utcoffset().total_seconds() / 3600.0
