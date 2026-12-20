@@ -48,29 +48,27 @@ Open http://localhost:5000
 | `OLLAMA_REASONING_EFFORT` | `low`            | Disables the model's reasoning pass (prevents empty answers) |
 | `PORT`            | `5000`                   | Web server port                      |
 
-## City lookup
+## Birthplace map
 
-Enter a city (for example, `Kuala Lumpur, Malaysia`, `Sydney, Australia`, or
-`北京, China`) and click **Locate**. The app uses the bundled
-[GeoNames cities15000 dataset](https://www.geonames.org/export/) instead of an
-external geocoding service. Location data is provided by GeoNames under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It covers major cities worldwide and supports many
-alternate and local names. If names match multiple cities, the lookup prefers
-an exact city name, then the most populous match. Include the country to narrow
-the search and check the displayed match before computing a chart. For smaller
-places not in the dataset, enter longitude and UTC offset manually.
+Use **Choose on map** in Single Chart or for either person in Compatibility.
+Zoom and pan to pick a city dot, or filter the bundled city list (e.g. `Kuala Lumpur`
+or `Sydney AU`). A city supplies longitude and an IANA timezone; the chart uses
+that timezone's UTC offset at the birth date and time, including daylight saving.
+For an unlisted place, click the map to set longitude, then enter the UTC offset
+at birth. You can also enter both values manually. Editing either field switches
+the form to manual mode.
 
-The app uses the birth date and time to determine the city's UTC offset,
-including daylight saving where applicable. Editing the location coordinates
-or UTC offset manually disables automatic timezone calculation for that form.
-
-If updating an existing local installation, rerun
-`./venv/bin/pip install -r requirements.txt` before restarting.
+The map and city list are served by the app, with no external geocoder or map
+tiles. Boundaries are from [Natural Earth](https://www.naturalearthdata.com/)
+(public domain); major cities and capitals are from [GeoNames](https://www.geonames.org/export/)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). See
+`scripts/generate_world_map.py` for regeneration instructions.
 
 ## API
 
 - `POST /api/bazi` — compute a chart. Body: `year, month, day, [hour, minute,]
-  longitude, utc_offset, gender`. `hour`/`minute` are optional — if omitted the
+  longitude, utc_offset or timezone, gender`. `timezone` is an IANA name and
+  takes precedence over `utc_offset`. `hour`/`minute` are optional — if omitted the
   hour pillar is marked unknown and excluded from the analysis.
 - `POST /api/compatibility` — compute two charts and a rule-based romantic
   compatibility score (六合 / 三合 / 相冲 + day-master relationship). Body:

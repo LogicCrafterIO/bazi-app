@@ -46,12 +46,12 @@
           </div>
 
           <div class="field">
-            <label for="city">Place of Birth (City)</label>
-            <div class="city-row">
-              <input type="text" id="city" placeholder="e.g. Kuala Lumpur, Malaysia" />
-              <button type="button" id="geocode-btn" class="btn btn-secondary">Locate</button>
+            <label for="birth-map-btn">Place of Birth</label>
+            <div class="location-row">
+              <button type="button" id="birth-map-btn" class="btn btn-secondary" aria-haspopup="dialog">Choose on map</button>
+              <span id="birth-location" class="hint" role="status">No location selected</span>
             </div>
-            <p class="hint">Enter a city and click “Locate.” Add the country to narrow the match. You can also enter longitude and UTC offset manually.</p>
+            <p class="hint">Choose a city for automatic timezone calculation, or enter longitude and UTC offset manually.</p>
           </div>
 
           <div class="grid">
@@ -138,6 +138,32 @@
     <p>BaZi is a traditional cultural reference, provided for entertainment and self-understanding only. It is not a basis for any decision.</p>
   </footer>
 
+  <dialog id="location-picker" aria-labelledby="location-picker-title" data-map-url="{{ url_for('static', filename='world-map.json') }}">
+    <form method="dialog" class="location-heading">
+      <h2 id="location-picker-title">Choose a birthplace</h2>
+      <button class="btn btn-secondary" aria-label="Close birthplace map">Close</button>
+    </form>
+    <label for="map-city-search">Filter cities</label>
+    <input type="search" id="map-city-search" placeholder="e.g. Kuala Lumpur or MY" autocomplete="off" />
+    <p id="map-help" class="hint">Click a city dot or choose a city from the list. Click elsewhere on the map to set longitude manually. Use the zoom buttons to see more cities.</p>
+    <div class="location-toolbar" aria-label="Map view controls">
+      <button type="button" class="btn btn-secondary" data-map-view="in" aria-label="Zoom in">+</button>
+      <button type="button" class="btn btn-secondary" data-map-view="out" aria-label="Zoom out">−</button>
+      <button type="button" class="btn btn-secondary" data-map-view="left" aria-label="Pan west">←</button>
+      <button type="button" class="btn btn-secondary" data-map-view="up" aria-label="Pan north">↑</button>
+      <button type="button" class="btn btn-secondary" data-map-view="down" aria-label="Pan south">↓</button>
+      <button type="button" class="btn btn-secondary" data-map-view="right" aria-label="Pan east">→</button>
+      <button type="button" class="btn btn-secondary" data-map-view="reset">World view</button>
+    </div>
+    <svg id="birth-map" viewBox="-180 -90 360 180" role="img" aria-label="World map with selectable city dots" aria-describedby="map-help">
+      <g id="map-land"></g><g id="map-cities"></g>
+    </svg>
+    <p class="hint map-credit">Map: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · City data: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</p>
+    <p id="map-status" class="hint" role="status"></p>
+    <div id="map-city-results" aria-label="Matching cities"></div>
+  </dialog>
+
+  <script src="{{ url_for('static', filename='location-map.js') }}"></script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

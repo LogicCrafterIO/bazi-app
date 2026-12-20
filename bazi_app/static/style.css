@@ -193,8 +193,51 @@ code {
 }
 em { font-style: italic; }
 
-.city-row { display: flex; gap: 0.5rem; }
-.city-row input { flex: 1; }
+.location-row, .location-heading, .location-toolbar, #map-city-results {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.location-heading { justify-content: space-between; margin-bottom: 0.75rem; }
+.location-heading h2 { margin: 0; }
+#location-picker {
+  width: min(54rem, calc(100% - 1.5rem));
+  max-height: calc(100% - 1.5rem);
+  padding: clamp(0.75rem, 3vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+#location-picker::backdrop { background: rgb(30 20 10 / 60%); }
+#map-city-search {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font: inherit;
+}
+.location-toolbar { margin: 0.6rem 0; }
+#location-picker .location-toolbar .btn { padding: 0.35rem 0.6rem; min-width: 2.2rem; }
+#birth-map {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  border-radius: 0.5rem;
+  background: #e2edf4;
+  cursor: crosshair;
+}
+#map-land { fill: #e8dabc; stroke: #81715c; stroke-linejoin: round; }
+#map-land path { vector-effect: non-scaling-stroke; stroke-width: 0.65px; }
+#map-cities circle { cursor: pointer; fill: var(--accent); }
+#map-cities circle:hover { fill: #20140e; stroke: white; vector-effect: non-scaling-stroke; }
+#map-city-results { margin-top: 0.5rem; }
+#map-city-results .btn { background: #f3ead9; color: var(--ink); padding: 0.4rem 0.6rem; }
+.map-credit a { color: inherit; }
 
 .actions { margin-top: 1.2rem; }
 .btn {
@@ -422,8 +465,8 @@ em { font-style: italic; }
 
 @media (max-width: 480px) {
   .grid { grid-template-columns: 1fr; gap: 0.8rem; }
-  .city-row { flex-direction: column; }
-  .city-row .btn { width: 100%; }
+  .location-row { align-items: flex-start; }
+  .location-row .btn { width: 100%; }
   /* prevent iOS auto-zoom on focus */
   .field input, .field select, .chat-form input { font-size: 16px; }
   .btn { padding: 0.7rem 1.1rem; font-size: 1.05rem; }

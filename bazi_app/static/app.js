@@ -282,16 +282,9 @@
     const { year, month, day } = singleDate.read();
     const time = $("time").value;
     const longitude = parseFloat($("longitude").value);
-    const utc_offset = parseFloat($("utc_offset").value);
-    if (isNaN(longitude) || isNaN(utc_offset)) {
-      return { error: "Please fill in longitude and time zone (or locate a city first)" };
-    }
-    const out = {
-      year, month, day,
-      longitude, utc_offset,
-      gender: $("gender").value,
-    };
-    if ($("utc_offset").dataset.timezone) out.timezone = $("utc_offset").dataset.timezone;
+    const location = readLocation($("longitude"), $("utc_offset"));
+    if (location.error) return location;
+    const out = { year, month, day, ...location, gender: $("gender").value };
     if (time) {
       const [hour, minute] = time.split(":").map(Number);
       out.hour = hour;
@@ -301,9 +294,8 @@
   }
 
   bindLocation({
-    city: $("city"), longitude: $("longitude"), offset: $("utc_offset"),
-    button: $("geocode-btn"), time: $("time"), dateField: singleDate,
-    onStatus: (message, error) => setStatus(statusEl, message, error),
+    longitude: $("longitude"), offset: $("utc_offset"),
+    button: $("birth-map-btn"), summary: $("birth-location"),
   });
 
   form.addEventListener("submit", async (e) => {
@@ -353,10 +345,10 @@
              <option value="male">Male</option><option value="female">Female</option>
            </select></div>
        </div>
-       <div class="field"><label for="${containerId}-city">Place of Birth</label>
-         <div class="city-row">
-           <input type="text" id="${containerId}-city" placeholder="e.g. Sydney, Australia" />
-           <button type="button" class="btn btn-secondary loc-btn">Locate</button>
+       <div class="field"><label for="${containerId}-map">Place of Birth</label>
+         <div class="location-row">
+           <button type="button" id="${containerId}-map" class="btn btn-secondary" aria-haspopup="dialog">Choose on map</button>
+           <span id="${containerId}-location" class="hint" role="status">No location selected</span>
          </div></div>
        <div class="grid">
          <div class="field"><label for="${containerId}-longitude">Longitude</label>
@@ -369,22 +361,17 @@
 
     const offset = $(containerId + "-utc");
     bindLocation({
-      city: $(containerId + "-city"), longitude: $(containerId + "-longitude"), offset,
-      button: container.querySelector(".loc-btn"), time: $(containerId + "-time"), dateField,
-      onStatus: (message, error) => setStatus(compatStatus, `${label}: ${message}`, error),
+      longitude: $(containerId + "-longitude"), offset,
+      button: $(containerId + "-map"), summary: $(containerId + "-location"),
     });
 
     return {
       read() {
         const { year, month, day } = dateField.read();
         const time = $(containerId + "-time").value;
-        const longitude = parseFloat($(containerId + "-longitude").value);
-        const utc_offset = parseFloat($(containerId + "-utc").value);
-        if (isNaN(longitude) || isNaN(utc_offset)) {
-          return { error: `${label}: fill in longitude and time zone (or locate a city)` };
-        }
-        const out = { year, month, day, longitude, utc_offset, gender: $(containerId + "-gender").value };
-        if (offset.dataset.timezone) out.timezone = offset.dataset.timezone;
+        const location = readLocation($(containerId + "-longitude"), offset);
+        if (location.error) return { error: `${label}: ${location.error}` };
+        const out = { year, month, day, ...location, gender: $(containerId + "-gender").value };
         if (time) {
           const [hour, minute] = time.split(":").map(Number);
           out.hour = hour; out.minute = minute;
@@ -397,52 +384,37 @@
   const personA = buildPersonForm("person-a", "Person A");
   const personB = buildPersonForm("person-b", "Person B");
 
-  function bindLocation({ city, longitude, offset, button, time, dateField, onStatus }) {
-    let revision = 0;
+  function readLocation(longitudeField, offset) {
+    const longitude = longitudeField.valueAsNumber;
+    const timezone = offset.dataset.timezone;
+    const utc_offset = offset.valueAsNumber;
+    if (!Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+      return { error: "Choose a birthplace or enter a longitude from −180 to 180." };
+    }
+    if (timezone) return { longitude, timezone };
+    if (!Number.isFinite(utc_offset) || Math.abs(utc_offset) > 14) {
+      return { error: "Enter a UTC offset from −14 to +14 hours, or choose a city on the map." };
+    }
+    return { longitude, utc_offset };
+  }
+
+  function bindLocation({ longitude, offset, button, summary }) {
+    const manualPlaceholder = offset.placeholder;
     for (const field of [longitude, offset]) {
       field.addEventListener("input", () => {
-        revision++;
         delete offset.dataset.timezone;
+        offset.placeholder = manualPlaceholder;
+        summary.textContent = "Manual location entry";
       });
     }
-    city.addEventListener("input", () => {
-      revision++;
-      if (offset.dataset.timezone) {
-        longitude.value = "";
-        offset.value = "";
-        delete offset.dataset.timezone;
-        onStatus("City changed. Click Locate to update the location.");
-      }
-    });
-    button.addEventListener("click", async () => {
-      const query = city.value.trim();
-      if (!query) return onStatus("Please enter a city name", true);
-      const current = ++revision;
-      const { year, month, day } = dateField.read();
-      const pad = (value) => String(value).padStart(2, "0");
-      const local_datetime = `${year}-${pad(month)}-${pad(day)}T${time.value || "12:00"}`;
-      button.disabled = true;
-      try {
-        const res = await fetch("/api/geocode", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ city: query, local_datetime }),
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || !Number.isFinite(data.lon) || !Number.isFinite(data.utc_offset)) {
-          throw new Error(data?.error || "City lookup is unavailable. Enter longitude and UTC offset manually.");
-        }
-        if (current !== revision) return;
-        longitude.value = data.lon;
-        offset.value = data.utc_offset;
-        offset.dataset.timezone = data.timezone;
-        onStatus(`Located: ${data.name}`);
-      } catch (err) {
-        if (current === revision) onStatus(err.message, true);
-      } finally {
-        button.disabled = false;
-      }
-    });
+    button.addEventListener("click", () => openBirthplaceMap(({ label, lon, timezone }) => {
+      longitude.value = lon;
+      offset.value = "";
+      if (timezone) offset.dataset.timezone = timezone;
+      else delete offset.dataset.timezone;
+      offset.placeholder = timezone ? "Automatic at birth date/time" : manualPlaceholder;
+      summary.textContent = `${label} — ${timezone || "enter the UTC offset manually"}`;
+    }));
   }
 
   // =======================================================================

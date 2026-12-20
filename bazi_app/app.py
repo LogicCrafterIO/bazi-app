@@ -137,8 +137,9 @@ def _build_chart(data: dict) -> tuple:
         month = int(data["month"])
         day = int(data["day"])
         longitude = float(data["longitude"])
-        utc_offset = float(data["utc_offset"])
+        timezone = data.get("timezone")
         gender = data.get("gender", "male")
+        utc_offset = None if timezone else float(data["utc_offset"])
     except (KeyError, TypeError, ValueError) as e:
         return None, f"Invalid input parameters: {e}"
 
@@ -155,9 +156,9 @@ def _build_chart(data: dict) -> tuple:
     except ValueError as e:
         return None, f"Invalid date/time: {e}"
 
-    if data.get("timezone"):
+    if timezone:
         try:
-            utc_offset = utc_offset_from_timezone_name(data["timezone"], local_dt)
+            utc_offset = utc_offset_from_timezone_name(timezone, local_dt)
         except (ZoneInfoNotFoundError, ValueError, TypeError, OverflowError):
             return None, "Invalid timezone; enter the UTC offset manually."
 
